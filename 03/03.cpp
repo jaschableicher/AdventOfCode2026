@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <vector>
 #include <unordered_set>
-
+#include <cstdint>
 using namespace std;
 //Read in the 01.txt file as a vector
 
@@ -60,10 +60,51 @@ int part1(){
 
 }
 int part2(){
-    return 0;
+    auto data = readInData();
+    int cols = data[0].size();
+    int rows= data.size();
+
+    int valid_squares = 0;
+   
+    //Via tree
+    std::vector<uint8_t> hasTree(rows * cols, 0);
+    std::vector<std::pair<int, int>> trees;
+    //fill tree
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (data[r][c] == '#') {
+                hasTree[r * cols + c] = 1;
+                trees.emplace_back(r, c);
+            }
+        }
+    }
+    auto isTree = [&](int r, int c) -> bool {
+        return r >= 0 && r < rows && c >= 0 && c < cols && hasTree[r * cols + c] != 0;
+    };
+
+    // 1. Pick every tree as the starting corner (r, c)
+    for (const auto& [r, c] : trees) {
+        // 2. Iterate over 2D step vector (dr, dc) instead of a 1D ize
+        for (int dr = 0; dr < rows - r; ++dr) {
+            for (int dc = 1; dc < cols - c; ++dc) {
+                int r2 = r + dr;
+                int r3 = r+dr+dc;
+                int r4 = r+dc;
+
+                int c2= c+dc;
+                int c3=c+dc-dr;
+                int c4 = c-dr;
+                if (isTree(r2, c2) && isTree(r3, c3) && isTree(r4, c4)) {
+                    ++valid_squares;
+                }
+            }
+
+        }
+    }
+    return valid_squares;
 }
 //To same color always six
 int main(){
     //std::cout << part1() << std::endl;
-    std::cout << part1() << std::endl;
+    std::cout << part2() << std::endl;
 }

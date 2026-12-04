@@ -60,10 +60,42 @@ int part1(){
     return cost;
 }
 int part2(){
-   return 1;
+ auto data = readInData();
+    int cost = 0;
+    string barcode;
+    for(const string& code : data){
+        barcode.append(code);
+    }
+    //Check for repeating sequence!
+    int n = static_cast<int>(barcode.size());
+    if (n == 0) {
+        return 0;
+    }
+    //Jede pattern länge checken
+    for (int len = 1; len <= n; ++len) {
+        std::vector<char> pattern(len, '?');
+        bool valid = true;
+        //Denn string mit dem aktuellen pattern checken
+        for(int i = 0; i<n; i++){
+            char c = barcode[i];
+            if(c=='?') continue;
+            char& slot = pattern[i%len];
+            if(slot =='?'){
+                slot=c;
+            }else if(slot!=c){
+                valid=false;
+                break;
+            }
+        }
+        if(valid) {
+            cost+=len;
+            break;
+        }
+    }
+    return cost;
 }
 //To same color always six
 int main(){
     //std::cout << part1() << std::endl;
-    std::cout << part1() << std::endl;
+    std::cout << part2() << std::endl;
 }

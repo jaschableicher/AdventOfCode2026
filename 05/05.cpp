@@ -77,9 +77,8 @@ long long  applybutton(long long val, int index){
     }   
     return 0;
 }
-
-int main(){
-    queue<pair<long long, int>> q;
+void part1(){
+     queue<pair<long long, int>> q;
     unordered_set<long long> visited;
     q.push({0, 0});
     visited.insert(0);
@@ -93,7 +92,6 @@ int main(){
 
         for(int button = 0; button < 9;button++){
             long long next = applybutton(num,button);
-
             if(visited.insert(next).second){
                 sum+=next;
                 q.push({next,depth+1});
@@ -101,4 +99,30 @@ int main(){
         }
     }
     cout << sum << endl;
+}
+
+void part2(){
+    queue<int> q;
+    bool visited[10000]={};
+
+    q.push(0);
+    long long sum=0;
+    while(!q.empty()){
+        int num=q.front();
+        q.pop();
+
+        for(int button=0;button<9;++button){
+            long long next=applybutton(num,button);
+            if(next>9999) continue;
+            if(!visited[next]){
+                visited[next]=true;
+                sum+=next;
+                q.push(next);
+            }
+        }
+    }
+    cout << sum << endl;
+}
+int main(){
+   part2();
 }

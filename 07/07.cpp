@@ -3,14 +3,15 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <vector>
-#include <queue>
-#include <cstdint>
+#include <map>
 #include <stdexcept>
 #include <utility>
+#include <boost/multiprecision/cpp_int.hpp>
 using namespace std;
 
-using Point = pair<int64_t, int64_t>;
+// Exact fractions prevent rounding while combining midpoint equations.
+using Number = boost::multiprecision::cpp_rational;
+using Point = pair<Number, Number>;
 
 unordered_map<string, Point> readInData(){
     ifstream id_file("07.txt");
@@ -18,45 +19,32 @@ unordered_map<string, Point> readInData(){
         throw runtime_error("Error opening 07.txt");
     }
 
-    struct UnfinishedCoordinate {
-        string first;
-        string second; // Empty for a relative coordinate.
-        Point offset;
+    struct Equation {
+        map<int, Number> coefficients;
+        Point result = {0, 0};
     };
 
-    unordered_map<string, Point> coordinates;
-    unordered_map<string, UnfinishedCoordinate> unfinished_coordinates;
-    unordered_map<string, vector<string>> waiting_for;
-    queue<string> finished;
+    unordered_map<string, int> ids;
+    map<int, Equation> equations;
+    auto get_id = [&](const string& name){
+        int next = static_cast<int>(ids.size());
+        return ids.emplace(name, next).first->second;
+    };
 
-    // Resolve an entry only when all of its reference coordinates are known.
-    auto try_resolve = [&](const string& key){
-        auto entry = unfinished_coordinates.find(key);
-        if(entry == unfinished_coordinates.end()) return;
-
-        const auto& info = entry->second;
-        auto first = coordinates.find(info.first);
-        if(first == coordinates.end()) return;
-
-        Point result;
-        if(info.second.empty()){
-            result = {first->second.first + info.offset.first,
-                      first->second.second + info.offset.second};
-        }else{
-            auto second = coordinates.find(info.second);
-            if(second == coordinates.end()) return;
-            result = {(first->second.first + second->second.first) / 2,
-                      (first->second.second + second->second.second) / 2};
+    // Subtract a multiple of one equation from another, for both x and y.
+    auto subtract = [](Equation& target, const Equation& source, const Number& factor){
+        for(const auto& [id, coefficient] : source.coefficients){
+            auto& value = target.coefficients[id];
+            value -= factor * coefficient;
+            if(value == 0) target.coefficients.erase(id);
         }
-
-        coordinates[key] = result;
-        unfinished_coordinates.erase(entry);
-        finished.push(key);
+        target.result.first -= factor * source.result.first;
+        target.result.second -= factor * source.result.second;
     };
 
     string value;
     while(getline(id_file, value)){
-        if(value.empty()) continue;
+        if(value.find_first_not_of(" \t\r") == string::npos) continue;
 
         istringstream line(value);
         string key, is, keyword;
@@ -64,51 +52,88 @@ unordered_map<string, Point> readInData(){
             throw runtime_error("Invalid statement: " + value);
         }
 
+        Equation equation;
+        int id = get_id(key);
         char comma;
-        Point point;
+        long long x, y;
         if(keyword == "at"){
-            if(!(line >> point.first >> comma >> point.second) || comma != ','){
+            if(!(line >> x >> comma >> y) || comma != ','){
                 throw runtime_error("Invalid coordinates: " + value);
             }
-            coordinates[key] = point;
-            finished.push(key);
+            // A = (x, y)
+            equation.coefficients[id] += 1;
+            equation.result = {x, y};
+        }else if(keyword == "between"){
+            string first, and_word, second;
+            if(!(line >> first >> and_word >> second) || and_word != "and"){
+                throw runtime_error("Invalid midpoint: " + value);
+            }
+            // A = (B + C) / 2  becomes  2*A - B - C = 0.
+            equation.coefficients[id] += 2;
+            equation.coefficients[get_id(first)] -= 1;
+            equation.coefficients[get_id(second)] -= 1;
         }else{
-            UnfinishedCoordinate info;
-            if(keyword == "between"){
-                string and_word;
-                if(!(line >> info.first >> and_word >> info.second) || and_word != "and"){
-                    throw runtime_error("Invalid midpoint: " + value);
-                }
-            }else{
-                istringstream offset(keyword);
-                string from;
-                if(!(offset >> info.offset.first >> comma >> info.offset.second) || comma != ',' ||
-                   !(line >> from >> info.first) || from != "from"){
-                    throw runtime_error("Invalid offset: " + value);
-                }
+            istringstream offset(keyword);
+            string from, reference;
+            if(!(offset >> x >> comma >> y) || comma != ',' ||
+               !(line >> from >> reference) || from != "from"){
+                throw runtime_error("Invalid offset: " + value);
             }
-
-            unfinished_coordinates[key] = info;
-            if(coordinates.find(info.first) == coordinates.end()){
-                waiting_for[info.first].push_back(key);
-            }
-            if(!info.second.empty() && coordinates.find(info.second) == coordinates.end()){
-                waiting_for[info.second].push_back(key);
-            }
-            try_resolve(key);
+            // A = B + (x, y)  becomes  A - B = (x, y).
+            equation.coefficients[id] += 1;
+            equation.coefficients[get_id(reference)] -= 1;
+            equation.result = {x, y};
+        }
+        for(auto it = equation.coefficients.begin(); it != equation.coefficients.end();){
+            if(it->second == 0) it = equation.coefficients.erase(it);
+            else ++it;
         }
 
-        // A newly known point may unlock a whole chain of waiting entries.
-        while(!finished.empty()){
-            string key_finished = finished.front();
-            finished.pop();
-            auto waiting = waiting_for.find(key_finished);
-            if(waiting == waiting_for.end()) continue;
-
-            for(const auto& dependent : waiting->second){
-                try_resolve(dependent);
+        // Combine this clue with earlier clues as soon as it is read.
+        // Unlike the previous map, this preserves multiple clues for one name.
+        bool stored = false;
+        while(!equation.coefficients.empty()){
+            int pivot = equation.coefficients.begin()->first;
+            Number factor = equation.coefficients.begin()->second;
+            auto existing = equations.find(pivot);
+            if(existing != equations.end()){
+                subtract(equation, existing->second, factor);
+            }else{
+                for(auto& [variable, coefficient] : equation.coefficients){
+                    coefficient /= factor;
+                }
+                equation.result.first /= factor;
+                equation.result.second /= factor;
+                equations.emplace(pivot, std::move(equation));
+                stored = true;
+                break;
             }
-            waiting_for.erase(waiting);
+        }
+        if(!stored &&
+           (equation.result.first != 0 || equation.result.second != 0)){
+            throw runtime_error("Contradictory clues: " + value);
+        }
+    }
+
+    // Work backwards through the equations to remove the remaining pivots.
+    // Free variables are retained: missing endpoints do not prevent us from
+    // finding their midpoint if other clues uniquely determine that midpoint.
+    for(auto current = equations.rbegin(); current != equations.rend(); ++current){
+        int pivot = current->first;
+        for(auto earlier = equations.begin(); earlier->first < pivot; ++earlier){
+            auto coefficient = earlier->second.coefficients.find(pivot);
+            if(coefficient != earlier->second.coefficients.end()){
+                Number factor = coefficient->second;
+                subtract(earlier->second, current->second, factor);
+            }
+        }
+    }
+
+    unordered_map<string, Point> coordinates;
+    for(const auto& [name, id] : ids){
+        auto equation = equations.find(id);
+        if(equation != equations.end() && equation->second.coefficients.size() == 1){
+            coordinates[name] = equation->second.result;
         }
     }
     return coordinates;
@@ -116,11 +141,13 @@ unordered_map<string, Point> readInData(){
 
 void part1(){
     auto coordinates = readInData();
-    auto shovel = coordinates.find("SHOVEL");
-    if(shovel == coordinates.end()){
-        throw runtime_error("SHOVEL could not be resolved from the input");
+    for(const string key : {"SHOVEL", "X"}){
+        auto point = coordinates.find(key);
+        if(point == coordinates.end()){
+            throw runtime_error(key + " could not be uniquely resolved from the input");
+        }
+        cout << point->second.first << "," << point->second.second << '\n';
     }
-    cout << shovel->second.first << "," << shovel->second.second << '\n';
 }
 
 int main(){

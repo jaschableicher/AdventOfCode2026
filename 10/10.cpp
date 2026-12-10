@@ -84,7 +84,74 @@ void part1(){
     cout << steps << endl;
 
 }
+
+using State = vector<pair<int,int>>;
+int bfs(const vector<string>& grid, const State& starts){
+    queue<pair<State, int>> pending;
+    set<State> visited;
+
+    pending.push({starts, 0});
+    visited.insert(starts);
+
+    while(!pending.empty()){
+        auto [positions, steps] = pending.front();
+        pending.pop();
+
+        bool allSheltered = true;
+        for (auto [row, col] : positions) {
+            if (grid[row][col] != 'S') {
+                allSheltered = false;
+                break;
+            }
+        }
+        if (allSheltered) return steps;
+
+        for(const auto [dr, dc] : dirs){
+            State next = positions;
+
+            for(auto& [row, col]:next){
+                int nr = row+dr;
+                int nc = col+dc;
+                if(nr>=0 && nr< (int)grid.size()&& 
+                   nc>=0 && nc < (int)grid[0].size() &&
+                   grid[nr][nc]!='#'
+                ){
+                    row=nr;
+                    col=nc;
+                }
+            }
+            if(visited.insert(next).second){
+                pending.push({next,steps+1});
+            }
+        }
+    }
+    return -1;
+}
+int calcSteps2(vector<string>& grid){
+    State starts;
+
+    for(int row = 1;row<grid.size()-1;++row){
+        for(int col = 1;col<grid[0].size()-1;++col){
+            if(grid[row][col]=='@'){
+                starts.emplace_back(row, col);
+            }
+        }
+    }
+    return bfs(grid, starts);
+}
+
+void part2(){
+    auto data = readInData();
+
+    long long steps=1;
+    for(auto& grid : data){
+        int minimum = calcSteps2(grid);
+        cout << "Minimum: " << minimum << endl;
+        steps *= minimum;
+    }
+    cout << steps << endl;
+}
 int main(){
-    part1();
+    part2();
     return 0;
 }

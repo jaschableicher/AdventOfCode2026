@@ -4,7 +4,8 @@
 #include <iostream>
 #include <set>
 #include <queue>
-
+#include <unordered_map>
+#include <array>
 #include <utility>
 using namespace std;
 
@@ -87,44 +88,171 @@ void part1(){
 
 using State = vector<pair<int,int>>;
 int bfs(const vector<string>& grid, const State& starts){
-    queue<pair<State, int>> pending;
-    set<State> visited;
+     if (starts.empty()) return 0;
 
-    pending.push({starts, 0});
-    visited.insert(starts);
+    // Give each open cell an integer ID.
+    int rows = grid.size();
+    int cols = grid[0].size();
 
-    while(!pending.empty()){
-        auto [positions, steps] = pending.front();
-        pending.pop();
+    vector<vector<int>> id(rows, vector<int>(cols, -1));
+    State cells;
+    vector<int> shelters;
 
-        bool allSheltered = true;
-        for (auto [row, col] : positions) {
-            if (grid[row][col] != 'S') {
-                allSheltered = false;
-                break;
-            }
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (grid[r][c] == '#') continue;
+
+            id[r][c] = cells.size();
+            cells.emplace_back(r, c);
+
+            if (grid[r][c] == 'S')
+                shelters.push_back(id[r][c]);
         }
-        if (allSheltered) return steps;
+    }
 
-        for(const auto [dr, dc] : dirs){
-            State next = positions;
+    int n = cells.size();
 
-            for(auto& [row, col]:next){
-                int nr = row+dr;
-                int nc = col+dc;
-                if(nr>=0 && nr< (int)grid.size()&& 
-                   nc>=0 && nc < (int)grid[0].size() &&
-                   grid[nr][nc]!='#'
-                ){
-                    row=nr;
-                    col=nc;
-                }
+    vector<array<int, 4>> next(n);
+
+    vector<array<vector<int>, 4>> previous(n);
+
+    for (int cell = 0; cell < n; ++cell) {
+        auto [r, c] = cells[cell];
+
+        for (int d = 0; d < 4; ++d) {
+            int nr = r + dirs[d].first;
+            int nc = c + dirs[d].second;
+
+            int destination = cell; // Blocked robots stay put.
+
+            if (nr >= 0 && nr < rows &&
+                nc >= 0 && nc < cols &&
+                id[nr][nc] != -1) {
+                destination = id[nr][nc];
             }
-            if(visited.insert(next).second){
-                pending.push({next,steps+1});
+
+            next[cell][d] = destination;
+            previous[destination][d].push_back(cell);
+        }
+    }
+
+ 
+    vector<int> pairDistance(n * n, -1);
+    queue<int> pendingPairs;
+
+    for (int a : shelters) {
+        for (int b : shelters) {
+            int state = a * n + b;
+            pairDistance[state] = 0;
+            pendingPairs.push(state);
+        }
+    }
+
+    while (!pendingPairs.empty()) {
+        int state = pendingPairs.front();
+        pendingPairs.pop();
+
+        int a = state / n;
+        int b = state % n;
+
+        for (int d = 0; d < 4; ++d) {
+            for (int pa : previous[a][d]) {
+                for (int pb : previous[b][d]) {
+                    int predecessor = pa * n + pb;
+
+                    if (pairDistance[predecessor] != -1) continue;
+
+                    pairDistance[predecessor] = pairDistance[state] + 1;
+                    pendingPairs.push(predecessor);
+                }
             }
         }
     }
+
+ 
+    auto heuristic = [&](const vector<int>& positions) {
+        int result = 0;
+
+        for (size_t i = 0; i < positions.size(); ++i) {
+            for (size_t j = i; j < positions.size(); ++j) {
+                int distance =
+                    pairDistance[positions[i] * n + positions[j]];
+
+                if (distance == -1) return -1;
+                result = max(result, distance);
+            }
+        }
+
+        return result;
+    };
+
+    struct StateHash {
+        size_t operator()(const vector<int>& positions) const {
+            size_t hash = 0;
+            for (int position : positions) {
+                hash ^= std::hash<int>{}(position) + size_t{0x9e3779b9}
+                        + (hash << 6) + (hash >> 2);
+            }
+            return hash;
+        }
+    };
+
+    struct Node {
+        int priority; // steps + heuristic
+        int steps;
+        vector<int> positions;
+
+        bool operator<(const Node& other) const {
+            if (priority != other.priority)
+                return priority > other.priority;
+
+            return steps < other.steps;
+        }
+    };
+
+    vector<int> start;
+    for (auto [r, c] : starts)
+        start.push_back(id[r][c]);
+
+    int initialEstimate = heuristic(start);
+    if (initialEstimate == -1) return -1;
+
+    priority_queue<Node> pending;
+    unordered_map<vector<int>, int, StateHash> bestSteps;
+
+    pending.push({initialEstimate, 0, start});
+    bestSteps[start] = 0;
+
+    while (!pending.empty()) {
+        Node current = pending.top();
+        pending.pop();
+
+        if (bestSteps.at(current.positions) != current.steps)
+            continue;
+
+        if (current.priority == current.steps)
+            return current.steps;
+
+        for (int d = 0; d < 4; ++d) {
+            vector<int> positions = current.positions;
+
+            for (int& cell : positions)
+                cell = next[cell][d];
+
+            int steps = current.steps + 1;
+
+            auto found = bestSteps.find(positions);
+            if (found != bestSteps.end() && found->second <= steps)
+                continue;
+
+            int remaining = heuristic(positions);
+            if (remaining == -1) continue;
+
+            bestSteps[positions] = steps;
+            pending.push({steps + remaining, steps, positions});
+        }
+    }
+
     return -1;
 }
 int calcSteps2(vector<string>& grid){
